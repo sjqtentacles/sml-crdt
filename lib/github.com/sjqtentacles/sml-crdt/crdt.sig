@@ -32,9 +32,13 @@ sig
     val empty : t
     (* Increment replica r's count by one. *)
     val inc   : replica -> t -> t
-    (* Increment replica r's count by n (n >= 0). Raises Domain if n < 0. *)
+    (* Increment replica r's count by n (n >= 0). Raises Domain if n < 0, and
+       Overflow if replica r's own count would not fit in an `int`. *)
     val incBy : replica -> int -> t -> t
+    (* Raises Overflow if the result does not fit in an `int`. *)
     val value : t -> int
+    (* The same without that limit. *)
+    val valueInf : t -> IntInf.int
     val merge : t * t -> t
     (* A canonical, order-independent view of the state: (replica, count)
        pairs sorted by replica, omitting zero counts. Two states are equal as
@@ -53,10 +57,13 @@ sig
     val empty : t
     val inc   : replica -> t -> t
     val dec   : replica -> t -> t
-    (* Add/subtract n (n >= 0). Raise Domain if n < 0. *)
+    (* Add/subtract n (n >= 0). Raise as GCounter.incBy does. *)
     val incBy : replica -> int -> t -> t
     val decBy : replica -> int -> t -> t
+    (* Raises Overflow if the result does not fit in an `int`. *)
     val value : t -> int
+    (* The same without that limit. *)
+    val valueInf : t -> IntInf.int
     val merge : t * t -> t
     (* Canonical form: (positive half, negative half) each as sorted assoc
        lists, so equality-by-value is well defined. *)
@@ -70,6 +77,11 @@ sig
      (so merge is commutative even at equal timestamps). An untouched register
      holds no value.
 
+     Precondition: a (timestamp, replica) pair names one write, so each replica
+     id must have a single history. If two registers hold different values under
+     the same pair, `merge` cannot order them and returns its second argument,
+     which is not commutative.
+
      Timestamps are caller-supplied logical clocks (`int`); the library does
      not invent them. This keeps the type dependency-free and lets callers use
      whatever clock (Lamport, wall-clock, ...) they like. *)
@@ -78,7 +90,9 @@ sig
     type 'a t
     (* A register that has never been written. *)
     val empty : 'a t
-    (* set {ts, replica} v r: record that replica wrote v at time ts. *)
+    (* set {ts, replica} v r: record that replica wrote v at time ts. If r
+       already holds a write with the same or a higher (ts, replica), the new
+       write has lost to it and r is returned unchanged. *)
     val set   : { ts : int, replica : replica } -> 'a -> 'a t -> 'a t
     (* The current value, or NONE if never written. *)
     val value : 'a t -> 'a option

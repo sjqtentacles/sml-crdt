@@ -58,7 +58,8 @@ struct
         go (a, b)
       end
 
-    fun sum (m : t) = List.foldl (fn ((_, v), acc) => acc + v) 0 m
+    fun sum (m : t) : IntInf.int =
+      List.foldl (fn ((_, v), acc) => acc + IntInf.fromInt v) 0 m
   end
 
   (* ---- GCounter ---------------------------------------------------------- *)
@@ -74,7 +75,8 @@ struct
 
     fun inc r m = incBy r 1 m
 
-    fun value m = Counts.sum m
+    fun valueInf m = Counts.sum m
+    fun value m = IntInf.toInt (valueInf m)
 
     fun merge (a, b) = Counts.merge (a, b)
 
@@ -95,7 +97,8 @@ struct
     fun inc r s = incBy r 1 s
     fun dec r s = decBy r 1 s
 
-    fun value ({ p, n } : t) = GCounter.value p - GCounter.value n
+    fun valueInf ({ p, n } : t) = GCounter.valueInf p - GCounter.valueInf n
+    fun value c = IntInf.toInt (valueInf c)
 
     fun merge (a : t, b : t) =
       { p = GCounter.merge (#p a, #p b), n = GCounter.merge (#n a, #n b) }
@@ -111,9 +114,6 @@ struct
 
     val empty : 'a t = NONE
 
-    fun set { ts, replica } v (_ : 'a t) =
-      SOME { ts = ts, replica = replica, value = v }
-
     fun value (NONE : 'a t) = NONE
       | value (SOME e) = SOME (#value e)
 
@@ -125,6 +125,17 @@ struct
     fun beats (a : { ts : int, replica : replica, value : 'a },
                b : { ts : int, replica : replica, value : 'a }) =
       #ts a > #ts b orelse (#ts a = #ts b andalso #replica a > #replica b)
+
+    (* A write that does not beat the current entry has already lost, so the
+       register keeps what it has: `set` never moves the state backwards. *)
+    fun set { ts, replica } v (r : 'a t) : 'a t =
+      let
+        val new = { ts = ts, replica = replica, value = v }
+      in
+        case r of
+          NONE => SOME new
+        | SOME old => if beats (new, old) then SOME new else r
+      end
 
     fun merge (NONE, b) = b
       | merge (a, NONE) = a
