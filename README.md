@@ -15,10 +15,15 @@ This library provides four classic CvRDTs:
 - **`GCounter`** -- a grow-only counter. State is a per-replica count; `value`
   is the sum across replicas; `merge` takes the pointwise maximum.
 - **`PNCounter`** -- an increment/decrement counter built from two `GCounter`s
-  (a positive tally and a negative tally); `value` is their difference.
+  (a positive tally and a negative tally); `value` is their difference. Both
+  counters' `value` raises `Overflow` if the result does not fit in an `int`;
+  `valueInf` returns an `IntInf.int`.
 - **`LWWRegister`** -- a last-write-wins register holding a single `'a` value
   tagged with a caller-supplied timestamp and replica. `merge` keeps the higher
-  timestamp; ties are broken deterministically by the higher replica id.
+  timestamp; ties are broken deterministically by the higher replica id. `set`
+  follows the same order, so a write that is not newer than the current one is
+  ignored. Each `(timestamp, replica)` pair must name one write: do not run two
+  histories under one replica id.
 - **`ORSet`** -- an observed-remove set with correct add / remove / re-add
   semantics. Each `add` stamps the element with a globally unique tag
   (`replica * sequence`); `remove` tombstones exactly the tags observed locally;

@@ -157,6 +157,22 @@ struct
       val () = checkBool "merge symmetric"
                  (true, pnEq (PN.merge (pa, pb), PN.merge (pb, pa)))
 
+      val () = section "counters: sums beyond a 32-bit int"
+      val big = 1073741824   (* 2^30 *)
+      val g31 = GC.incBy 1 big (GC.incBy 0 big GC.empty)
+      val () = checkString "GCounter.valueInf = 2^31"
+                 ("2147483648", IntInf.toString (GC.valueInf g31))
+      val () = checkInt "GCounter.value = 2^31 - 1 or less still works"
+                 (2147483647, GC.value (GC.incBy 1 (big - 1) (GC.incBy 0 big GC.empty)))
+      val pUp = PN.incBy 1 big (PN.incBy 0 big PN.empty)
+      val pn0 = PN.decBy 1 big (PN.decBy 0 big pUp)
+      val () = checkInt "PNCounter.value 2^31 - 2^31 = 0" (0, PN.value pn0)
+      val () = checkString "PNCounter.valueInf = 2^31"
+                 ("2147483648", IntInf.toString (PN.valueInf pUp))
+      val () = checkString "PNCounter.valueInf = -2^31 - 1"
+                 ("~2147483649", IntInf.toString (PN.valueInf
+                    (PN.decBy 2 1 (PN.decBy 1 big (PN.decBy 0 big PN.empty)))))
+
       val () = section "PNCounter: semilattice laws (Prop)"
       val () = check "merge commutative"
         (case P.check P.defaultSeed
@@ -197,6 +213,29 @@ struct
                  (LWW.value (LWW.merge (tieA, tieB)) = SOME "B")
       val () = check "tie-break is symmetric"
                  (LWW.value (LWW.merge (tieB, tieA)) = SOME "B")
+
+      val () = section "LWWRegister: set never discards a newer write"
+      fun write (ts, replica, v) r = LWW.set { ts = ts, replica = replica } v r
+      val new5 = write (5, 1, "a") LWW.empty
+      val () = check "lower ts is ignored"
+                 (LWW.value (write (3, 1, "b") new5) = SOME "a")
+      val () = check "lower ts is ignored even from a higher replica"
+                 (LWW.value (write (4, 9, "b") new5) = SOME "a")
+      val () = check "same ts, lower replica is ignored"
+                 (LWW.value (write (5, 0, "b") new5) = SOME "a")
+      val () = check "same ts, higher replica wins"
+                 (LWW.value (write (5, 2, "b") new5) = SOME "b")
+      val () = check "higher ts wins from a lower replica"
+                 (LWW.value (write (6, 0, "b") new5) = SOME "b")
+      val () = check "set equals merging the write in"
+                 (LWW.entry (write (3, 1, "b") new5)
+                  = LWW.entry (LWW.merge (new5, write (3, 1, "b") LWW.empty)))
+      (* One replica reusing a stamp must not make two states that disagree. *)
+      val again = write (5, 1, "b") new5
+      val () = check "same stamp again keeps the first value"
+                 (LWW.value again = SOME "a")
+      val () = check "so merge is still commutative"
+                 (LWW.entry (LWW.merge (again, new5)) = LWW.entry (LWW.merge (new5, again)))
 
       val () = section "LWWRegister: semilattice laws (Prop)"
       val () = check "merge commutative"
